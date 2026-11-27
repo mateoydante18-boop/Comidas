@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comidas – Pedidos</title>
+<style>
+  :root{--bg:#f6f3ee;--card:#fff;--ink:#222;--muted:#777;--accent:#e2541b;--ok:#1f8f4e;--line:#e5e0d8}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--accent);color:#fff}
+  header h1{margin:0;font-size:1.3rem}
+  header button{background:rgba(255,255,255,.2);color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:1rem;cursor:pointer}
+  main{display:grid;grid-template-columns:1fr 360px;gap:16px;padding:16px;max-width:1200px;margin:auto}
+  @media (max-width:800px){main{grid-template-columns:1fr}}
+  .cat{margin:8px 0 6px;font-size:1rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;text-align:left;cursor:pointer;font-size:1rem;min-height:84px;display:flex;flex-direction:column;justify-content:space-between}
+  .item:active{transform:scale(.97);background:#fff4ee}
+  .item b{font-size:1.05rem}
+  .item span{color:var(--accent);font-weight:700}
+  aside{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;align-self:start;position:sticky;top:12px}
+  aside h2{margin:0 0 8px;font-size:1.1rem}
+  .row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line)}
+  .row .n{flex:1}
+  .row button{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:1.1rem;cursor:pointer}
+  .total{display:flex;justify-content:space-between;font-size:1.4rem;font-weight:800;margin:12px 0}
+  .print{width:100%;padding:16px;font-size:1.3rem;font-weight:800;border:0;border-radius:12px;background:var(--ok);color:#fff;cursor:pointer}
+  .print:disabled{opacity:.4}
+  .clear{width:100%;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer}
+  input,select,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:1rem}
+  .empty{color:var(--muted);text-align:center;padding:20px 0}
+  #status{font-size:.9rem;color:var(--muted);margin-top:8px;min-height:1.2em;text-align:center}
+  dialog{border:0;border-radius:14px;max-width:520px;width:92vw}
+  dialog label{display:block;margin:10px 0 4px;font-weight:600}
+  dialog .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+  dialog .actions button{padding:10px 14px;border-radius:8px;border:0;cursor:pointer}
+  .small{font-size:.85rem;color:var(--muted)}
+  /* Ticket solo para modo "Navegador" */
+  #ticket{display:none}
+  @media print{
+    @page{margin:0;size:var(--paper,58mm) auto}
+    body{background:#fff}
+    header,main,dialog{display:none!important}
+    #ticket{display:block;font-family:monospace;font-size:12px;width:var(--paper,58mm);padding:2mm;white-space:pre-wrap;color:#000}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="shopTitle">Mi Cocina</h1>
+  <button onclick="openSettings()">⚙️ Ajustes</button>
+</header>
+
+<main>
+  <section id="menu"></section>
+  <aside>
+    <h2>Pedido</h2>
+    <div id="cart"></div>
+    <div class="total"><span>Total</span><span id="total">0,00 €</span></div>
+    <button class="print" id="printBtn" onclick="printTicket()">🖨️ IMPRIMIR</button>
+    <button class="clear" onclick="clearCart()">Vaciar pedido</button>
+    <div id="status"></div>
+  </aside>
+</main>
+
+<pre id="ticket"></pre>
+
+<dialog id="settings">
+  <h2>Ajustes</h2>
+  <label>Nombre del negocio</label>
+  <input id="sName">
+  <label>Texto al pie del ticket</label>
+  <input id="sFooter">
+  <label>Forma de imprimir</label>
+  <select id="sMode">
+    <option value="walkprint">Impresora WalkPrint (Bluetooth directo)</option>
+    <option value="bluetooth">Impresora de tickets ESC/POS (Bluetooth directo)</option>
+    <option value="rawbt">App RawBT (Android)</option>
+    <option value="browser">Impresora del sistema (diálogo de impresión)</option>
+  </select>
+  <label>Ancho del papel</label>
+  <select id="sWidth">
+    <option value="32">58 mm (32 caracteres) – WalkPrint</option>
+    <option value="48">80 mm (48 caracteres)</option>
+  </select>
+  <label>Menú (una línea por plato: Categoría | Nombre | Precio)</label>
+  <textarea id="sMenu" rows="10"></textarea>
+  <p class="small">Ejemplo: <code>Bebidas | Coca-Cola | 2.50</code></p>
+  <div class="actions">
+    <button onclick="forgetPrinter()">Olvidar impresora</button>
+    <button onclick="settings.close()">Cancelar</button>
+    <button style="background:var(--ok);color:#fff" onclick="saveSettings()">Guardar</button>
+  </div>
+</dialog>
+
+<script>
+// ====== MENÚ POR DEFECTO (cámbialo aquí o desde Ajustes) ======
+const DEFAULT_MENU = `Platos | Hamburguesa | 8.50
+Platos | Pizza margarita | 9.00
+Platos | Bocadillo de jamón | 5.00
+Raciones | Patatas fritas | 3.50
+Raciones | Croquetas (6 uds) | 6.00
+Bebidas | Agua | 1.50
+Bebidas | Refresco | 2.50
+Bebidas | Cerveza | 2.80
+Postres | Flan | 3.00
+Postres | Helado | 3.50`;
+
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : v; }catch{ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, v); }catch{} }
+};
+let cfg = {
+  name: store.get('name', 'Mi Cocina'),
+  footer: store.get('footer', '¡Gracias por su visita!'),
+  mode: store.get('mode', 'walkprint'),
+  width: +store.get('width', '32'),
+  menu: store.get('menu', DEFAULT_MENU)
+};
+let cart = [];       // {name, price, qty}
+let orderNo = +store.get('orderNo', '0');
+
+const euro = n => n.toFixed(2).replace('.', ',') + ' €';
+const $ = id => document.getElementById(id);
+
+function parseMenu(txt){
+  return txt.split('\n').map(l => l.split('|').map(s => s.trim()))
+    .filter(p => p.length >= 3 && p[1])
+    .map(([cat, name, price]) => ({cat, name, price: parseFloat(price.replace(',', '.')) || 0}));
+}
+
+function renderMenu(){
+  $('shopTitle').textContent = cfg.name;
+  const items = parseMenu(cfg.menu), cats = [...new Set(items.map(i => i.cat))];
+  const m = $('menu'); m.innerHTML = '';
+  cats.forEach(c => {
+    const h = document.createElement('div'); h.className = 'cat'; h.textContent = c; m.appendChild(h);
+    const g = document.createElement('div'); g.className = 'grid';
+    items.filter(i => i.cat === c).forEach(i => {
+      const b = document.createElement('button'); b.className = 'item';
+      b.innerHTML = '<b></b><span></span>';
+      b.querySelector('b').textContent = i.name;
+      b.querySelector('span').textContent = euro(i.price);
+      b.onclick = () => add(i);
+      g.appendChild(b);
+    });
+    m.appendChild(g);
+  });
+}
+
+function add(i){
+  const e = cart.find(x => x.name === i.name);
+  e ? e.qty++ : cart.push({name: i.name, price: i.price, qty: 1});
+  renderCart();
+}
+function change(idx, d){ cart[idx].qty += d; if(cart[idx].qty <= 0) cart.splice(idx, 1); renderCart(); }
+function clearCart(){ cart = []; renderCart(); }
+const total = () => cart.reduce((s, x) => s + x.qty * x.price, 0);
+
+function renderCart(){
+  const c = $('cart');
+  if(!cart.length){ c.innerHTML = '<div class="empty">Toca un plato para añadirlo</div>'; }
+  else {
+    c.innerHTML = '';
+    cart.forEach((x, idx) => {
+      const r = document.createElement('div'); r.className = 'row';
+      r.innerHTML = `<button>−</button><b>${x.qty}</b><button>+</button><span class="n"></span><span>${euro(x.qty * x.price)}</span>`;
+      r.querySelector('.n').textContent = x.name;
+      const [minus, plus] = r.querySelectorAll('button');
+      minus.onclick = () => change(idx, -1); plus.onclick = () => change(idx, 1);
+      c.appendChild(r);
+    });
+  }
+  $('total').textContent = euro(total());
+  $('printBtn').disabled = !cart.length;
+}
+
+// ====== TEXTO DEL TICKET ======
+function line(l, r, w){ const sp = w - l.length - r.length; return sp >= 1 ? l + ' '.repeat(sp) + r : l.slice(0, w - r.length - 1) + ' ' + r; }
+function center(t, w){ return ' '.repeat(Math.max(0, Math.floor((w - t.length) / 2))) + t; }
+function ticketParts(){
+  const w = cfg.width, d = new Date();
+  const fecha = d.toLocaleDateString('es-ES') + ' ' + d.toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'});
+  const body = [
+    line('Pedido nº ' + orderNo, fecha, w),
+    '-'.repeat(w),
+    ...cart.map(x => line(`${x.qty} x ${x.name}`, euro(x.qty * x.price).replace(' €', ''), w)),
+    '-'.repeat(w)
+  ];
+  return {w, header: cfg.name, body, total: line('TOTAL', euro(total()), Math.floor(w / 2)), footer: cfg.footer};
+}
+
+// ====== ESC/POS ======
+const CP850 = {'Ç':128,'ü':129,'é':130,'â':131,'ä':132,'à':133,'ç':135,'ê':136,'ë':137,'è':138,'ï':139,'î':140,'ì':141,'Ä':142,'É':144,'ô':147,'ö':148,'ò':149,'û':150,'ù':151,'Ö':153,'Ü':154,'á':160,'í':161,'ó':162,'ú':163,'ñ':164,'Ñ':165,'ª':166,'º':167,'¿':168,'¡':173,'Á':181,'Â':182,'À':183,'€':213,'Í':214,'Ó':224,'Ú':233};
+function enc(s){ const a = []; for(const ch of s){ const c = ch.charCodeAt(0); a.push(c < 128 ? c : (CP850[ch] ?? 63)); } return a; }
+function escpos(){
+  const p = ticketParts(), ESC = 27, GS = 29, LF = 10, b = [];
+  const txt = s => b.push(...enc(s), LF);
+  b.push(ESC, 64, ESC, 116, 2);                    // init + codepage PC850
+  b.push(ESC, 97, 1, ESC, 69, 1, GS, 33, 17);      // centrado, negrita, doble tamaño
+  txt(p.header);
+  b.push(GS, 33, 0, ESC, 69, 0, ESC, 97, 0);       // normal, izquierda
+  p.body.forEach(txt);
+  b.push(ESC, 69, 1, GS, 33, 17); txt(p.total); b.push(GS, 33, 0, ESC, 69, 0);
+  b.push(ESC, 97, 1); txt(''); txt(p.footer);
+  b.push(LF, LF, LF, LF, GS, 86, 66, 0);           // avanzar papel + corte
+  return new Uint8Array(b);
+}
+
+// ====== BLUETOOTH DIRECTO ======
+const BT_SERVICES = ['000018f0-0000-1000-8000-00805f9b34fb','e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','0000ff00-0000-1000-8000-00805f9b34fb','0000ffe0-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb'];
+let btChar = null;
+async function getBtChar(){
+  if(btChar && btChar.service.device.gatt.connected) return btChar;
+  if(!navigator.bluetooth) throw new Error('Este navegador no tiene Bluetooth web. Usa Chrome en Android o PC, o cambia el modo en Ajustes.');
+  let device = null;
+  if(navigator.bluetooth.getDevices){                     // reutilizar la impresora ya emparejada
+    const id = store.get('btId', '');
+    device = (await navigator.bluetooth.getDevices()).find(d => d.id === id) || null;
+  }
+  if(!device){
+    device = await navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: BT_SERVICES});
+    store.set('btId', device.id);
+  }
+  const server = await device.gatt.connect();
+  for(const s of await server.getPrimaryServices()){
+    for(const c of await s.getCharacteristics()){
+      if(c.properties.write || c.properties.writeWithoutResponse){ btChar = c; return c; }
+    }
+  }
+  throw new Error('No encontré dónde enviar datos en esa impresora.');
+}
+async function printBluetooth(data){
+  const c = await getBtChar();
+  for(let i = 0; i < data.length; i += 100){
+    const chunk = data.slice(i, i + 100);
+    c.properties.writeWithoutResponse ? await c.writeValueWithoutResponse(chunk) : await c.writeValue(chunk);
+    await new Promise(r => setTimeout(r, 20));
+  }
+}
+function forgetPrinter(){ store.set('btId', ''); store.set('walkId', ''); btChar = null; walkChar = null; status('Impresora olvidada. Se pedirá de nuevo al imprimir.'); }
+
+// ====== WALKPRINT (mini impresoras tipo GB01 / MX05 / MX10 / X6h) ======
+// Imprimen imágenes de 384 px de ancho; protocolo propio por Bluetooth.
+const WALK_SERVICES = ['0000ae30-0000-1000-8000-00805f9b34fb', '0000af30-0000-1000-8000-00805f9b34fb'];
+let walkChar = null;
+function crc8(data){
+  let c = 0;
+  for(const b of data){ c ^= b; for(let i = 0; i < 8; i++) c = c & 0x80 ? ((c << 1) ^ 0x07) & 0xff : (c << 1) & 0xff; }
+  return c;
+}
+const pkt = (cmd, data) => [0x51, 0x78, cmd, 0x00, data.length & 0xff, data.length >> 8, ...data, crc8(data), 0xff];
+
+function ticketCanvas(){
+  const p = ticketParts(), W = 384, M = 6, c = document.createElement('canvas'), g = c.getContext('2d');
+  const F = 'Arial, Helvetica, sans-serif';
+  const rows = [];   // [texto izq, texto der, fuente, centrado]
+  rows.push([p.header, '', `bold 40px ${F}`, true]);
+  rows.push(['Pedido nº ' + orderNo, new Date().toLocaleString('es-ES', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}), `24px ${F}`]);
+  rows.push(['—', '', '', 'line']);
+  cart.forEach(x => rows.push([`${x.qty} x ${x.name}`, euro(x.qty * x.price), `bold 26px ${F}`]));
+  rows.push(['—', '', '', 'line']);
+  rows.push(['TOTAL', euro(total()), `bold 38px ${F}`]);
+  rows.push(['', '', `20px ${F}`]);
+  rows.push([p.footer, '', `24px ${F}`, true]);
+  const lh = r => r[3] === 'line' ? 16 : parseInt(r[2].match(/(\d+)px/)[1]) + 12;
+  c.width = W; c.height = rows.reduce((h, r) => h + lh(r), 10) + 10;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, c.height); g.fillStyle = '#000'; g.textBaseline = 'top';
+  let y = 10;
+  for(const r of rows){
+    if(r[3] === 'line'){ g.fillRect(M, y + 6, W - 2 * M, 3); y += lh(r); continue; }
+    g.font = r[2];
+    if(r[3] === true){ g.textAlign = 'center'; g.fillText(r[0], W / 2, y, W - 2 * M); }
+    else {
+      const rw = r[1] ? g.measureText(r[1]).width : 0;
+      g.textAlign = 'left'; g.fillText(r[0], M, y, W - 2 * M - rw - 10);
+      g.textAlign = 'right'; g.fillText(r[1], W - M, y);
+    }
+    y += lh(r);
+  }
+  return c;
+}
+
+async function getWalkChar(){
+  if(walkChar && walkChar.service.device.gatt.connected) return walkChar;
+  if(!navigator.bluetooth) throw new Error('Este navegador no tiene Bluetooth web. Usa Chrome en Android o en el ordenador.');
+  let device = null;
+  if(navigator.bluetooth.getDevices){
+    const id = store.get('walkId', '');
+    device = (await navigator.bluetooth.getDevices()).find(d => d.id === id) || null;
+  }
+  if(!device){
+    device = await navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: WALK_SERVICES});
+    store.set('walkId', device.id);
+  }
+  const server = await device.gatt.connect();
+  for(const uuid of WALK_SERVICES){
+    try{
+      const s = await server.getPrimaryService(uuid);
+      for(const c of await s.getCharacteristics()){
+        if(/^0000a[ef]01/.test(c.uuid)){ walkChar = c; return c; }
+      }
+    }catch{}
+  }
+  throw new Error('Esa impresora no parece compatible con WalkPrint. Prueba otro modo en Ajustes.');
+}
+
+async function printWalk(){
+  const ch = await getWalkChar();
+  const cv = ticketCanvas(), g = cv.getContext('2d'), img = g.getImageData(0, 0, cv.width, cv.height).data;
+  const send = async bytes => { const a = new Uint8Array(bytes);
+    ch.properties.writeWithoutResponse ? await ch.writeValueWithoutResponse(a) : await ch.writeValue(a);
+    await new Promise(r => setTimeout(r, 12)); };
+  await send(pkt(0xa3, [0x00]));                        // estado
+  await send(pkt(0xa4, [0x33]));                        // calidad
+  await send(pkt(0xaf, [0xe0, 0x2e]));                  // intensidad (energía)
+  await send(pkt(0xbe, [0x01]));                        // aplicar
+  await send(pkt(0xbd, [0x20]));                        // velocidad
+  await send(pkt(0xa6, [0xaa,0x55,0x17,0x38,0x44,0x5f,0x5f,0x5f,0x44,0x38,0x2c]));  // inicio
+  for(let y = 0; y < cv.height; y++){
+    const line = new Array(48).fill(0);
+    for(let x = 0; x < 384; x++){
+      const i = (y * 384 + x) * 4, lum = 0.299 * img[i] + 0.587 * img[i+1] + 0.114 * img[i+2];
+      if(lum < 128) line[x >> 3] |= 1 << (x & 7);
+    }
+    await send(pkt(0xa2, line));
+  }
+  await send(pkt(0xa1, [0x50, 0x00]));                  // avanzar papel
+  await send(pkt(0xa6, [0xaa,0x55,0x17,0,0,0,0,0,0,0,0x17]));  // fin
+  await send(pkt(0xa3, [0x00]));
+}
+
+// ====== RAWBT (Android) ======
+function printRawBT(data){
+  let bin = ''; data.forEach(x => bin += String.fromCharCode(x));
+  location.href = 'intent:base64,' + btoa(bin) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
+}
+
+// ====== NAVEGADOR ======
+function printBrowser(){
+  const p = ticketParts();
+  document.documentElement.style.setProperty('--paper', cfg.width === 48 ? '80mm' : '58mm');
+  $('ticket').textContent = [center(p.header, p.w), '', ...p.body, p.total, '', center(p.footer, p.w)].join('\n');
+  window.print();
+}
+
+// ====== BOTÓN IMPRIMIR ======
+function status(t){ $('status').textContent = t; }
+async function printTicket(){
+  if(!cart.length) return;
+  orderNo++; store.set('orderNo', orderNo);
+  $('printBtn').disabled = true; status('Imprimiendo…');
+  try{
+    if(cfg.mode === 'walkprint') await printWalk();
+    else if(cfg.mode === 'bluetooth') await printBluetooth(escpos());
+    else if(cfg.mode === 'rawbt') printRawBT(escpos());
+    else printBrowser();
+    status('✅ Pedido nº ' + orderNo + ' impreso');
+    clearCart();
+  }catch(e){
+    orderNo--; store.set('orderNo', orderNo); btChar = null;
+    status('❌ ' + (e.message || e));
+    $('printBtn').disabled = false;
+  }
+}
+
+// ====== AJUSTES ======
+function openSettings(){
+  $('sName').value = cfg.name; $('sFooter').value = cfg.footer; $('sMode').value = cfg.mode;
+  $('sWidth').value = cfg.width; $('sMenu').value = cfg.menu; $('settings').showModal();
+}
+function saveSettings(){
+  cfg = {name: $('sName').value, footer: $('sFooter').value, mode: $('sMode').value, width: +$('sWidth').value, menu: $('sMenu').value};
+  Object.entries(cfg).forEach(([k, v]) => store.set(k, v));
+  $('settings').close(); renderMenu();
+}
+
+renderMenu(); renderCart();
+</script>
+</body>
+</html>
