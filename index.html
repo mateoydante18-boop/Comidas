@@ -331,6 +331,19 @@ async function printWalk(){
   await send(pkt(0xa3, [0x00]));
 }
 
+// iPad / iPhone (Chrome o Safari no tienen Bluetooth web):
+// se crea la imagen del ticket y se abre el menú Compartir para enviarla a WalkPrint.
+async function shareTicket(){
+  const blob = await new Promise(r => ticketCanvas().toBlob(r, 'image/png'));
+  const file = new File([blob], `ticket-${orderNo}.png`, {type: 'image/png'});
+  if(navigator.canShare && navigator.canShare({files: [file]})){
+    try{ await navigator.share({files: [file]}); }
+    catch(e){ if(e.name === 'AbortError') throw new Error('Cancelado'); throw e; }
+  } else {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+  }
+}
+
 // ====== RAWBT (Android) ======
 function printRawBT(data){
   let bin = ''; data.forEach(x => bin += String.fromCharCode(x));
@@ -352,7 +365,8 @@ async function printTicket(){
   orderNo++; store.set('orderNo', orderNo);
   $('printBtn').disabled = true; status('Imprimiendo…');
   try{
-    if(cfg.mode === 'walkprint') await printWalk();
+    if(cfg.mode === 'walkprint' && !navigator.bluetooth) await shareTicket();
+    else if(cfg.mode === 'walkprint') await printWalk();
     else if(cfg.mode === 'bluetooth') await printBluetooth(escpos());
     else if(cfg.mode === 'rawbt') printRawBT(escpos());
     else printBrowser();
